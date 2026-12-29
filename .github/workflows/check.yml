@@ -1,0 +1,23 @@
+name: check
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch to check
+        required: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+        env:
+          TZ: Europe/Istanbul
