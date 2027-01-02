@@ -2,12 +2,14 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:tripmate/data/connection_store.dart';
 import 'package:tripmate/data/trip_store.dart';
 import 'package:tripmate/features/trips/trip_map_screen.dart';
 import 'package:tripmate/main.dart';
 import 'package:tripmate/services/geocoding_service.dart';
 import 'package:tripmate/services/service_exception.dart';
 
+import '../helpers/fake_connection_service.dart';
 import '../helpers/fake_trip_service.dart';
 
 /// Finds every query at a fixed point, except names listed in [unknown].
@@ -36,8 +38,9 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
 
 Future<TripStore> _openRoute(
   WidgetTester tester,
-  _FakeGeocoder geocoder,
-) async {
+  _FakeGeocoder geocoder, {
+  ConnectionStore? connection,
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 780);
   addTearDown(tester.view.reset);
@@ -52,7 +55,7 @@ Future<TripStore> _openRoute(
         Provider<GeocodingService>.value(value: geocoder),
         Provider<MapTileSource>.value(value: MapTileSource.none),
       ],
-      child: TripMateApp(tripStore: store),
+      child: TripMateApp(tripStore: store, connectionStore: connection),
     ),
   );
   await _tap(tester, _filled('Log In'));
@@ -204,6 +207,43 @@ void main() {
       findsNothing,
     );
     expect(find.byKey(const Key('map-retry')), findsNothing);
+  });
+
+  testWidgets('the map looks again by itself when the connection is back', (
+    tester,
+  ) async {
+    final geocoder = _FakeGeocoder()
+      ..error = const DataServiceException('offline');
+    final service = FakeConnectionService();
+    final connection = ConnectionStore(
+      service: service,
+      offlineDelay: Duration.zero,
+    );
+    addTearDown(connection.dispose);
+    final store = await _openRoute(tester, geocoder, connection: connection);
+    final milan = await store.saveStop(
+      'interrail-summer',
+      name: 'Milan',
+      arrival: DateTime(2027, 7, 19),
+      departure: DateTime(2027, 7, 19),
+      hotelName: '',
+      hotelAddress: '',
+    );
+    service.setOnline(false);
+    await tester.pumpAndSettle();
+    expect(connection.isOffline, isTrue);
+
+    await _tap(tester, find.byTooltip('Show route on map'));
+    expect(find.byKey(ValueKey('map-stop-$milan')), findsNothing);
+
+    geocoder.error = null;
+    service.setOnline(true);
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('map-stop-$milan')), findsOneWidget);
+    expect(
+      find.text('Some places could not be found. Check your connection.'),
+      findsNothing,
+    );
   });
 
   testWidgets('the calendar button never crashes without a share sheet', (

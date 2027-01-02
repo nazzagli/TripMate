@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../../app/step22_routes.dart';
 import '../../models/models.dart';
+import '../../data/connection_store.dart';
 import '../../data/places_store.dart';
 import '../../data/trip_store.dart' show TripStore;
 import '../../services/geocoding_service.dart';
@@ -61,14 +62,35 @@ class _TripMapScreenState extends State<TripMapScreen> {
   /// older run stop at their next step.
   var _run = 0;
 
+  ConnectionStore? _connection;
+  var _wasOffline = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<PlacesStore>().ensureTripLogs(widget.tripId);
+      final connection = context.read<ConnectionStore>();
+      _connection = connection..addListener(_onConnectionChanged);
+      _wasOffline = connection.isOffline;
       _locate();
     });
+  }
+
+  @override
+  void dispose() {
+    _connection?.removeListener(_onConnectionChanged);
+    super.dispose();
+  }
+
+  /// Tries the lookup again by itself when the connection comes back after
+  /// a connection error, so the user does not have to press the button.
+  void _onConnectionChanged() {
+    final offline = _connection!.isOffline;
+    final cameBack = _wasOffline && !offline;
+    _wasOffline = offline;
+    if (cameBack && _error != null && mounted) _retry();
   }
 
   /// Looks everything up again after a connection error. Points that were
